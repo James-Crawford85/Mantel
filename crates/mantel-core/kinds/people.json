@@ -1,0 +1,16 @@
+{
+  "id": "people",
+  "name": "People",
+  "plural": "Peoples",
+  "icon": "users-group",
+  "color": "#7a8c3c",
+  "parents": ["people"],
+  "statuses": [],
+  "fields": [
+    { "id": "homelands", "name": "Homelands", "type": { "entity_links": { "kinds": ["place"] } }, "dated": true },
+    { "id": "languages", "name": "Languages", "type": { "entity_links": { "kinds": ["language"] } } },
+    { "id": "appearance", "name": "Appearance", "type": "long_text" },
+    { "id": "customs", "name": "Customs", "type": "long_text" },
+    { "id": "naming", "name": "Names", "type": "long_text", "help": "How names are formed, with examples." }
+  ]
+}

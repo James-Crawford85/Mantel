@@ -1,0 +1,19 @@
+{
+  "id": "event",
+  "name": "Event",
+  "plural": "Events",
+  "icon": "calendar-event",
+  "color": "#3c5a8c",
+  "parents": ["event"],
+  "statuses": ["happened", "will happen", "prevented", "rumoured"],
+  "fields": [
+    {
+      "id": "event_type",
+      "name": "Type",
+      "type": { "choice": { "options": ["battle", "siege", "founding", "disaster", "birth", "death", "coronation", "treaty", "discovery", "festival", "crime", "other"] } }
+    },
+    { "id": "place", "name": "Where", "type": { "entity_link": { "kinds": ["place"] } } },
+    { "id": "participants", "name": "Who took part", "type": { "entity_links": { "kinds": ["character", "faction"] } } },
+    { "id": "consequences", "name": "Consequences", "type": "long_text" }
+  ]
+}

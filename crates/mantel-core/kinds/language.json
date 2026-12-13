@@ -1,0 +1,15 @@
+{
+  "id": "language",
+  "name": "Language",
+  "plural": "Languages",
+  "icon": "language",
+  "color": "#3c8c7a",
+  "parents": ["language"],
+  "statuses": ["living", "dead", "secret"],
+  "fields": [
+    { "id": "script", "name": "Script", "type": "text" },
+    { "id": "spoken_in", "name": "Spoken in", "type": { "entity_links": { "kinds": ["place"] } }, "dated": true },
+    { "id": "sound", "name": "How it sounds", "type": "long_text" },
+    { "id": "samples", "name": "Sample words", "type": "long_text" }
+  ]
+}

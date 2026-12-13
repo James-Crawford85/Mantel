@@ -1,0 +1,25 @@
+[package]
+name = "mantel-app"
+description = "Mantel desktop app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "mantel"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+mantel-core.workspace = true
+mantel-store.workspace = true
+mantel-io.workspace = true
+tauri = { version = "2", features = [] }
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+tauri-plugin-dialog = "2"

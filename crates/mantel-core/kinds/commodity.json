@@ -1,0 +1,19 @@
+{
+  "id": "commodity",
+  "name": "Commodity",
+  "plural": "Commodities",
+  "icon": "package",
+  "color": "#8c6a3c",
+  "parents": ["commodity"],
+  "statuses": [],
+  "fields": [
+    {
+      "id": "category",
+      "name": "Category",
+      "type": { "choice": { "options": ["food", "livestock", "raw material", "metal", "textile", "crafted goods", "luxury", "magical", "people", "other"] } }
+    },
+    { "id": "rarity", "name": "Rarity", "type": { "choice": { "options": ["common", "uncommon", "rare", "very rare"] } }, "dated": true },
+    { "id": "sources", "name": "Sources", "type": { "entity_links": { "kinds": ["place"] } }, "dated": true },
+    { "id": "value", "name": "Value notes", "type": "text", "dated": true }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "creature",
+  "name": "Creature",
+  "plural": "Creatures",
+  "icon": "paw",
+  "color": "#5a7a3c",
+  "parents": ["creature"],
+  "statuses": ["common", "rare", "extinct", "legendary"],
+  "fields": [
+    { "id": "habitat", "name": "Habitat", "type": { "entity_links": { "kinds": ["place"] } }, "dated": true },
+    { "id": "danger", "name": "Danger", "type": { "choice": { "options": ["harmless", "low", "moderate", "high", "deadly"] } } },
+    { "id": "appearance", "name": "Appearance", "type": "long_text" },
+    { "id": "behaviour", "name": "Behaviour", "type": "long_text" },
+    { "id": "folklore", "name": "What people believe", "type": "long_text" }
+  ]
+}

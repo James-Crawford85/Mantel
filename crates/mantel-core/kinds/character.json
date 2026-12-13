@@ -1,0 +1,24 @@
+{
+  "id": "character",
+  "name": "Character",
+  "plural": "Characters",
+  "icon": "user",
+  "color": "#c4703b",
+  "parents": [],
+  "statuses": ["alive", "dead", "missing", "unknown"],
+  "fields": [
+    { "id": "is_pc", "name": "Player character", "type": "checkbox" },
+    { "id": "player", "name": "Player", "type": "text", "help": "Who plays this character." },
+    { "id": "role", "name": "Role", "type": "text", "dated": true, "help": "Innkeeper, spymaster, the party's patron…" },
+    { "id": "people", "name": "People", "type": { "entity_link": { "kinds": ["people"] } } },
+    { "id": "faith", "name": "Faith", "type": { "entity_link": { "kinds": ["faith"] } }, "dated": true },
+    { "id": "home", "name": "Home", "type": { "entity_link": { "kinds": ["place"] } }, "dated": true },
+    { "id": "location", "name": "Where they are", "type": { "entity_link": { "kinds": ["place"] } }, "dated": true },
+    { "id": "wants", "name": "Wants right now", "type": "text", "dated": true },
+    { "id": "goals", "name": "Goals", "type": "long_text" },
+    { "id": "fears", "name": "Fears", "type": "long_text" },
+    { "id": "voice", "name": "Voice and mannerisms", "type": "long_text", "help": "How to play them at the table." },
+    { "id": "catchphrase", "name": "Catchphrase", "type": "text" },
+    { "id": "appearance", "name": "Appearance", "type": "long_text" }
+  ]
+}

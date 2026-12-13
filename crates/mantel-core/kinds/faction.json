@@ -1,0 +1,22 @@
+{
+  "id": "faction",
+  "name": "Faction",
+  "plural": "Factions",
+  "icon": "flag",
+  "color": "#b0413e",
+  "parents": ["faction"],
+  "statuses": ["active", "dormant", "disbanded", "destroyed"],
+  "fields": [
+    {
+      "id": "faction_type",
+      "name": "Type",
+      "type": { "choice": { "options": ["nation", "noble house", "guild", "company", "order", "cult", "gang", "tribe", "army", "other"] } }
+    },
+    { "id": "leader", "name": "Leader", "type": { "entity_link": { "kinds": ["character"] } }, "dated": true },
+    { "id": "headquarters", "name": "Headquarters", "type": { "entity_link": { "kinds": ["place"] } }, "dated": true },
+    { "id": "goals", "name": "Goals", "type": "long_text", "dated": true },
+    { "id": "resources", "name": "Resources", "type": "long_text", "dated": true },
+    { "id": "symbol", "name": "Symbol and colours", "type": "text" },
+    { "id": "motto", "name": "Motto", "type": "text" }
+  ]
+}

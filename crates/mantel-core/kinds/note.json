@@ -1,0 +1,10 @@
+{
+  "id": "note",
+  "name": "Note",
+  "plural": "Notes",
+  "icon": "note",
+  "color": "#6b7280",
+  "parents": ["*"],
+  "statuses": ["open", "done"],
+  "fields": []
+}

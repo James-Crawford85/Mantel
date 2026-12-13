@@ -1,0 +1,35 @@
+[
+  { "id": "related_to", "name": "related to", "inverse": "related to", "from": ["*"], "to": ["*"], "symmetric": true },
+  { "id": "mentions", "name": "mentions", "inverse": "mentioned in", "from": ["*"], "to": ["*"], "system": true },
+
+  { "id": "member_of", "name": "member of", "inverse": "has member", "from": ["character", "faction"], "to": ["faction"], "strength": "Loyalty" },
+  { "id": "employs", "name": "employs", "inverse": "works for", "from": ["character", "faction"], "to": ["character"] },
+  { "id": "ally_of", "name": "ally of", "inverse": "ally of", "from": ["character", "faction", "faith"], "to": ["character", "faction", "faith"], "symmetric": true, "strength": "Strength" },
+  { "id": "enemy_of", "name": "enemy of", "inverse": "enemy of", "from": ["character", "faction", "faith"], "to": ["character", "faction", "faith"], "symmetric": true, "strength": "Hostility" },
+  { "id": "rival_of", "name": "rival of", "inverse": "rival of", "from": ["character", "faction", "faith"], "to": ["character", "faction", "faith"], "symmetric": true },
+  { "id": "vassal_of", "name": "vassal of", "inverse": "overlord of", "from": ["faction", "character"], "to": ["faction", "character"] },
+
+  { "id": "controls", "name": "controls", "inverse": "controlled by", "from": ["faction", "character"], "to": ["place"] },
+  { "id": "claims", "name": "claims", "inverse": "claimed by", "from": ["faction", "character"], "to": ["place"] },
+  { "id": "influence_in", "name": "has influence in", "inverse": "influenced by", "from": ["faction", "faith", "character"], "to": ["place", "faction"], "strength": "Influence %" },
+
+  { "id": "exports", "name": "exports", "inverse": "exported by", "from": ["place", "faction"], "to": ["commodity"], "strength": "Volume" },
+  { "id": "imports", "name": "imports", "inverse": "imported by", "from": ["place", "faction"], "to": ["commodity"], "strength": "Volume" },
+  { "id": "trades_with", "name": "trades with", "inverse": "trades with", "from": ["place", "faction"], "to": ["place", "faction"], "symmetric": true, "strength": "Volume" },
+
+  { "id": "worships", "name": "worships", "inverse": "worshipped by", "from": ["character", "people", "faction", "place"], "to": ["faith"], "strength": "Devotion" },
+  { "id": "holy_site_of", "name": "holy site of", "inverse": "has holy site", "from": ["place"], "to": ["faith"] },
+  { "id": "speaks", "name": "speaks", "inverse": "spoken by", "from": ["character", "people"], "to": ["language"] },
+
+  { "id": "parent_of", "name": "parent of", "inverse": "child of", "from": ["character"], "to": ["character"] },
+  { "id": "spouse_of", "name": "married to", "inverse": "married to", "from": ["character"], "to": ["character"], "symmetric": true },
+  { "id": "sibling_of", "name": "sibling of", "inverse": "sibling of", "from": ["character"], "to": ["character"], "symmetric": true },
+  { "id": "friend_of", "name": "friend of", "inverse": "friend of", "from": ["character"], "to": ["character"], "symmetric": true, "strength": "Closeness" },
+  { "id": "loves", "name": "loves", "inverse": "loved by", "from": ["character"], "to": ["character"] },
+  { "id": "fears", "name": "fears", "inverse": "feared by", "from": ["character", "faction"], "to": ["*"] },
+  { "id": "owes", "name": "owes", "inverse": "is owed by", "from": ["character", "faction"], "to": ["character", "faction"] },
+
+  { "id": "took_part_in", "name": "took part in", "inverse": "involved", "from": ["character", "faction", "creature"], "to": ["event"] },
+  { "id": "led_to", "name": "led to", "inverse": "caused by", "from": ["event"], "to": ["event"] },
+  { "id": "lives_in", "name": "lives in", "inverse": "home of", "from": ["creature", "people"], "to": ["place"] }
+]

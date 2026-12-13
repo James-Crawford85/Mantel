@@ -1,0 +1,26 @@
+{
+  "id": "place",
+  "name": "Place",
+  "plural": "Places",
+  "icon": "map-pin",
+  "color": "#3b82c4",
+  "parents": ["place"],
+  "statuses": ["exists", "ruined", "destroyed", "lost", "planned"],
+  "fields": [
+    {
+      "id": "place_type",
+      "name": "Type",
+      "type": { "choice": { "options": ["world", "continent", "region", "country", "province", "city", "town", "village", "district", "building", "room", "dungeon", "landmark", "wilderness", "plane"] } }
+    },
+    { "id": "population", "name": "Population", "type": "number", "dated": true },
+    { "id": "government", "name": "Government", "type": "text", "dated": true },
+    { "id": "ruler", "name": "Ruler", "type": { "entity_link": { "kinds": ["character", "faction"] } }, "dated": true },
+    {
+      "id": "danger",
+      "name": "Danger",
+      "type": { "choice": { "options": ["safe", "low", "moderate", "high", "deadly"] } },
+      "dated": true
+    },
+    { "id": "features", "name": "Notable features", "type": "long_text" }
+  ]
+}

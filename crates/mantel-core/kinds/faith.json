@@ -1,0 +1,22 @@
+{
+  "id": "faith",
+  "name": "Faith",
+  "plural": "Faiths",
+  "icon": "building-church",
+  "color": "#d4a72c",
+  "parents": ["faith"],
+  "statuses": ["active", "declining", "forbidden", "extinct"],
+  "fields": [
+    {
+      "id": "faith_type",
+      "name": "Type",
+      "type": { "choice": { "options": ["religion", "deity", "pantheon", "philosophy", "cult", "spirit"] } }
+    },
+    { "id": "domains", "name": "Domains", "type": "text", "help": "What the faith or deity is concerned with." },
+    { "id": "symbol", "name": "Symbol", "type": "text" },
+    { "id": "tenets", "name": "Tenets", "type": "long_text" },
+    { "id": "clergy", "name": "Clergy", "type": "long_text", "help": "Ranks, vestments, how they are trained." },
+    { "id": "holy_days", "name": "Holy days", "type": "long_text" },
+    { "id": "head", "name": "Head of the faith", "type": { "entity_link": { "kinds": ["character"] } }, "dated": true }
+  ]
+}

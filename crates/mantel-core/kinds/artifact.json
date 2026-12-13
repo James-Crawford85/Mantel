@@ -1,0 +1,15 @@
+{
+  "id": "artifact",
+  "name": "Artifact",
+  "plural": "Artifacts",
+  "icon": "diamond",
+  "color": "#8c3c8c",
+  "parents": [],
+  "statuses": ["intact", "damaged", "lost", "destroyed"],
+  "fields": [
+    { "id": "owner", "name": "Owner", "type": { "entity_link": { "kinds": ["character", "faction"] } }, "dated": true },
+    { "id": "location", "name": "Where it is", "type": { "entity_link": { "kinds": ["place"] } }, "dated": true },
+    { "id": "appearance", "name": "Appearance", "type": "long_text" },
+    { "id": "lore", "name": "Lore and powers", "type": "long_text", "help": "What stories say about it. Rules stay in Hearthfire." }
+  ]
+}
