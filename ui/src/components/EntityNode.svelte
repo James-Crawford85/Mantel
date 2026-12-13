@@ -31,6 +31,7 @@
     {/if}
     <button
       class="ghost name"
+      data-entity={entity.id}
       onclick={() => app.select(entity.id)}
       ondblclick={() => {
         app.select(entity.id);

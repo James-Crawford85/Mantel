@@ -7,6 +7,7 @@
 //   :::secret … :::                   a passage only the GM sees
 //   :::known-to <pc id> <pc id> … ::: a passage only those characters see
 //   :::callout <variant> … :::        a boxed passage (read-aloud, gm-note, rumour)
+//   ![alt](asset:<name>)              an image from the campaign's assets
 //
 // Outer fenced blocks get more colons than the blocks inside them, so nesting
 // is unambiguous for Markdown parsers and for the filter.
@@ -37,6 +38,33 @@ export const EntityLink = Node.create({
   },
   renderHTML({ node, HTMLAttributes }) {
     return ["a", mergeAttributes(HTMLAttributes, { "data-entity": node.attrs.id, class: "entity-link" }), node.attrs.label];
+  },
+});
+
+/** Where the editor loads an asset from (set by the app; plain in tests). */
+let imageSrc = (name: string) => name;
+export function setImageSource(f: (name: string) => string) {
+  imageSrc = f;
+}
+
+const ASSET = /^[0-9a-f]{32}\.[a-z0-9]+$/;
+
+/** An image from the campaign's assets, by asset name. */
+export const AssetImage = Node.create({
+  name: "image",
+  group: "inline",
+  inline: true,
+  atom: true,
+  draggable: true,
+  addAttributes() {
+    return { name: { default: null }, alt: { default: "" } };
+  },
+  parseHTML() {
+    return [{ tag: "img[data-asset]", getAttrs: (el) => ({ name: el.getAttribute("data-asset"), alt: el.getAttribute("alt") ?? "" }) }];
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    const name = node.attrs.name as string | null;
+    return ["img", mergeAttributes(HTMLAttributes, { "data-asset": name, alt: node.attrs.alt, src: name && ASSET.test(name) ? imageSrc(name) : "", class: "asset-image" })];
   },
 });
 
@@ -76,7 +104,7 @@ export const Callout = Node.create({
 
 /** The editor's extensions. The schema for Markdown conversion comes from the same list. */
 export function extensions(): AnyExtension[] {
-  return [StarterKit.configure({ underline: false }), EntityLink, Secret, Callout];
+  return [StarterKit.configure({ underline: false }), EntityLink, AssetImage, Secret, Callout];
 }
 
 let cachedSchema: Schema | null = null;
@@ -100,7 +128,7 @@ function entityLinkRule(state: StateInline, silent: boolean): boolean {
 
 function markdownIt(): MarkdownItInstance {
   const md = new MarkdownIt("default", { html: false, linkify: false, typographer: false });
-  md.disable(["table", "image"]); // not in the editor yet (Milestone 1)
+  md.disable(["table"]); // not in the editor yet
   md.inline.ruler.before("link", "entity_link", entityLinkRule);
   for (const name of ["secret", "known-to", "callout"]) {
     md.use(container, name, { validate: (params: string) => params.trim().split(/\s+/)[0] === name });
@@ -128,6 +156,13 @@ function parser(): MarkdownParser {
     s: { mark: "strike" },
     link: { mark: "link", getAttrs: (tok) => ({ href: tok.attrGet("href"), title: tok.attrGet("title") || null }) },
     code_inline: { mark: "code", noCloseToken: true },
+    image: {
+      node: "image",
+      getAttrs: (tok) => {
+        const src = String(tok.attrGet("src") ?? "");
+        return { name: src.startsWith("asset:") ? src.slice(6) : null, alt: tok.children?.map((c) => c.content).join("") ?? "" };
+      },
+    },
     entity_link: { node: "entityLink", getAttrs: (tok) => ({ id: tok.meta?.id, label: tok.meta?.label ?? "" }) },
     container_secret: { block: "secret", getAttrs: () => ({ to: null }) },
     "container_known-to": { block: "secret", getAttrs: (tok) => ({ to: params(tok.info).filter((s) => UUID.test(s)) }) },
@@ -201,6 +236,10 @@ const serializer = new MarkdownSerializer(
     },
     listItem: d.nodes.list_item!,
     hardBreak: d.nodes.hard_break!,
+    image: (state, node) => {
+      const alt = String(node.attrs.alt ?? "").replace(/[[\]\n]/g, " ");
+      if (node.attrs.name) state.write(`![${alt}](asset:${node.attrs.name})`);
+    },
     entityLink: (state, node) => {
       const label = String(node.attrs.label ?? "").replace(/[\]|\n]/g, " ");
       state.write(`[[${node.attrs.id}|${label}]]`);

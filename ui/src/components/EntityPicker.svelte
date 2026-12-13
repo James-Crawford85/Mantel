@@ -35,7 +35,8 @@
   const listId = `picker-${Math.random().toString(36).slice(2, 8)}`;
 
   const any = $derived(kinds.length === 0 || kinds.includes("*"));
-  const creatable = $derived(any ? [] : kinds.filter((k) => app.kind(k)));
+  /** Kinds offered for "New …": the named ones (`["place", "*"]` picks anything, creates places). */
+  const creatable = $derived(kinds.filter((k) => k !== "*" && app.kind(k)));
 
   const options = $derived.by(() => {
     void app.revision;

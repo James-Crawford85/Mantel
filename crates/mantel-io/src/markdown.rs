@@ -20,6 +20,8 @@ pub struct Campaign<'a> {
     pub entities: &'a [Entity],
     pub values: &'a [FieldValue],
     pub links: &'a [Link],
+    /// The campaign's `assets/` folder, to copy the images the text uses.
+    pub assets_dir: Option<&'a Path>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -48,9 +50,20 @@ pub fn export(c: &Campaign, parent: &Path) -> Result<Exported, ExportError> {
         }
         fs::write(path, text)?;
     }
+    let mut copied = 0;
+    if let Some(src) = c.assets_dir {
+        for name in assets_used(c) {
+            let from = src.join(&name);
+            if from.exists() {
+                fs::create_dir_all(dir.join("assets"))?;
+                fs::copy(&from, dir.join("assets").join(&name))?;
+                copied += 1;
+            }
+        }
+    }
     Ok(Exported {
         dir,
-        files: files.len(),
+        files: files.len() + copied,
     })
 }
 
@@ -113,6 +126,9 @@ pub fn render(c: &Campaign) -> BTreeMap<PathBuf, String> {
         if let Some(s) = &e.status {
             let _ = writeln!(md, "status: {}", yaml_str(s));
         }
+        if let Some(img) = &e.image {
+            let _ = writeln!(md, "image: {}", yaml_str(&format!("[[{img}]]")));
+        }
         let _ = writeln!(md, "visibility: {}", visibility(&e.visibility, &link_to));
         if let Some(p) = e.parent {
             let _ = writeln!(md, "inside: {}", yaml_str(&link_to(&p)));
@@ -151,7 +167,11 @@ pub fn render(c: &Campaign) -> BTreeMap<PathBuf, String> {
                         | mantel_core::FieldType::EntityLinks { .. }
                 )
             });
-            let show = |v: &serde_json::Value| field_value(v, is_link, &link_to);
+            let is_image = fdef.is_some_and(|f| f.field_type == mantel_core::FieldType::Image);
+            let show = |v: &serde_json::Value| match v.as_str() {
+                Some(s) if is_image => yaml_str(&format!("[[{s}]]")),
+                _ => field_value(v, is_link, &link_to),
+            };
             let these: Vec<&&FieldValue> = vals.iter().filter(|v| v.field == field).collect();
             if let [only] = these.as_slice() {
                 if only.valid.is_always() {
@@ -173,7 +193,7 @@ pub fn render(c: &Campaign) -> BTreeMap<PathBuf, String> {
         }
         md.push_str("---\n\n");
 
-        let body = callouts(&wiki_links(&e.body, &link_to));
+        let body = callouts(&embeds(&wiki_links(&e.body, &link_to)));
         if !body.trim().is_empty() {
             md.push_str(body.trim_end());
             md.push('\n');
@@ -204,7 +224,10 @@ pub fn render(c: &Campaign) -> BTreeMap<PathBuf, String> {
             rel.entry(phrase).or_default().push(item);
         }
         if !rel.is_empty() {
-            md.push_str("\n## Links\n\n");
+            if !md.ends_with("\n\n") {
+                md.push('\n');
+            }
+            md.push_str("## Links\n\n");
             for (phrase, items) in rel {
                 for item in items {
                     let _ = writeln!(md, "- {phrase} {item}");
@@ -323,6 +346,69 @@ fn wiki_links(body: &str, link_to: &dyn Fn(&Id) -> String) -> String {
         }
     }
     out.push_str(rest);
+    out
+}
+
+/// Images in text, `![alt](asset:<name>)`, as Obsidian embeds of the copied file.
+fn embeds(body: &str) -> String {
+    let mut out = String::with_capacity(body.len());
+    let mut rest = body;
+    while let Some(i) = rest.find("](asset:") {
+        let Some(open) = rest[..i].rfind("![") else {
+            out.push_str(&rest[..i + 8]);
+            rest = &rest[i + 8..];
+            continue;
+        };
+        let after = &rest[i + 8..];
+        match after.find(')') {
+            Some(end) if !after[..end].contains(char::is_whitespace) => {
+                out.push_str(&rest[..open]);
+                let _ = write!(out, "![[{}]]", &after[..end]);
+                rest = &after[end + 1..];
+            }
+            _ => {
+                out.push_str(&rest[..i + 8]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Asset names the export refers to: main images, image fields, images in text.
+pub fn assets_used(c: &Campaign) -> std::collections::BTreeSet<String> {
+    let mut out = std::collections::BTreeSet::new();
+    let by_id: HashMap<Id, &Entity> = c.entities.iter().map(|e| (e.id, e)).collect();
+    for e in c.entities {
+        out.extend(e.image.clone());
+        let mut rest = e.body.as_str();
+        while let Some(i) = rest.find("](asset:") {
+            let after = &rest[i + 8..];
+            if let Some(end) = after.find(')') {
+                out.insert(after[..end].to_string());
+            }
+            rest = after;
+        }
+    }
+    for v in c.values {
+        let image = by_id
+            .get(&v.entity)
+            .and_then(|e| c.kinds.get(&e.kind))
+            .and_then(|k| k.field(&v.field))
+            .is_some_and(|f| f.field_type == mantel_core::FieldType::Image);
+        if let (true, Some(s)) = (image, v.value.as_str()) {
+            out.insert(s.to_string());
+        }
+    }
+    // Only names shaped like assets, so nothing outside the folder is copied.
+    out.retain(|n| {
+        n.split_once('.').is_some_and(|(h, x)| {
+            h.len() == 32
+                && h.bytes().all(|b| b.is_ascii_hexdigit())
+                && x.bytes().all(|b| b.is_ascii_alphanumeric())
+        })
+    });
     out
 }
 
@@ -463,9 +549,11 @@ mod tests {
         let council = ent("faction", "Greywatch", 3); // same name, other kind
         keep.summary = "A border fort".into();
         keep.status = Some("exists".into());
+        keep.image = Some(format!("{}.png", "a".repeat(32)));
         keep.body = format!(
-            "Held by [[{}|Oskar]].\n\n::::callout read-aloud\nThe gate groans.\n\n:::secret\nTrapped.\n:::\n::::\n",
-            oskar.id
+            "Held by [[{}|Oskar]].\n\n![The gate](asset:{}.jpg)\n\n::::callout read-aloud\nThe gate groans.\n\n:::secret\nTrapped.\n:::\n::::\n",
+            oskar.id,
+            "b".repeat(32)
         );
         let values = vec![
             FieldValue {
@@ -505,6 +593,7 @@ mod tests {
             entities: &entities,
             values: &values,
             links: &links,
+            assets_dir: None,
         });
         let names: Vec<String> = files
             .keys()
@@ -530,6 +619,14 @@ mod tests {
             "{place}"
         );
         assert!(place.contains("Held by [[Oskar Varn|Oskar]]."), "{place}");
+        assert!(
+            place.contains(&format!("![[{}.jpg]]", "b".repeat(32))),
+            "{place}"
+        );
+        assert!(
+            place.contains(&format!("image: \"[[{}.png]]\"\n", "a".repeat(32))),
+            "{place}"
+        );
         assert!(
             place.contains("> [!quote] Read aloud\n> The gate groans.\n>\n> > [!danger] GM only\n> > Trapped.\n"),
             "{place}"
@@ -574,6 +671,7 @@ mod tests {
             entities: &entities,
             values: &[],
             links: &[],
+            assets_dir: None,
         };
         let a = export(&c, &tmp).unwrap();
         let b = export(&c, &tmp).unwrap();

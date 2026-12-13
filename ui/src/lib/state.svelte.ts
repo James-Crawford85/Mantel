@@ -7,6 +7,10 @@ import {
   inTauri,
   newEntity,
   onChanged,
+  onTiles,
+  type Asset,
+  type MapDef,
+  type MapItem,
   onReloaded,
   type Applied,
   type CampaignState,
@@ -20,7 +24,7 @@ import {
 import { t } from "./i18n";
 
 /** A main view: a tool, or the list of one kind of entity (`kind:place`). */
-export type ViewId = "atlas" | "history" | "codex" | `kind:${string}`;
+export type ViewId = "atlas" | "history" | "codex" | "library" | `kind:${string}`;
 
 /** Kinds with their own button in the activity bar (design §4); the rest are in the Codex. */
 export const MAIN_KINDS = ["place", "character", "faction", "faith"];
@@ -32,19 +36,66 @@ export interface Toast {
   action?: { label: string; run: () => void };
 }
 
+export interface Pane {
+  views: ViewId[];
+  active: ViewId;
+}
+
+/** The view a pop-out window shows, from its address (`#popout=<view>`). */
+function popoutView(): ViewId | null {
+  const m = /#popout=([^&]+)/.exec(location.hash);
+  return m ? (decodeURIComponent(m[1]!) as ViewId) : null;
+}
+
 class App {
   campaign = $state<CampaignState | null>(null);
   kinds = $state<KindDef[]>([]);
   linkTypes = $state<LinkTypeDef[]>([]);
   entities = new SvelteMap<Id, Entity>();
+  /** Every map and every pin, kept whole in memory (design §8). */
+  maps = new SvelteMap<Id, MapDef>();
+  mapItems = new SvelteMap<Id, MapItem>();
+  atlasRevision = $state(0);
+  /** Tile pyramids being made, by asset name. */
+  tileJobs = new SvelteMap<string, { done: number; total: number }>();
+  /** The campaign's images, newest first (loaded when first needed). */
+  assets = $state<Asset[] | null>(null);
+  /** Finished tile pyramids learnt while the app runs (asset → bump). */
+  tilesReady = $state(0);
+  /** A request for the Atlas to show something: a map, or where an entity is pinned. */
+  atlasFocus = $state<{ map?: Id; entity?: Id; placing?: boolean; seq: number } | null>(null);
   selection = $state<Id | null>(null);
   /** Bumped on every change so open views can refetch what they show. */
   revision = $state(0);
   /** Changed entity ids of the latest change, for views that refetch selectively. */
   lastChanged = $state<Set<Id>>(new Set());
 
-  views = $state<ViewId[]>(["atlas", "kind:place"]);
-  activeView = $state<ViewId>("kind:place");
+  /**
+   * The main area: one pane, or two side by side, each with its own tabs
+   * (plan task 1.15). A pop-out window has one pane showing one view.
+   */
+  panes = $state<Pane[]>([{ views: ["atlas", "kind:place"], active: "kind:place" }]);
+  /** The pane that keyboard commands and "show view" act on. */
+  focusedPane = $state(0);
+  /** Share of the width the first pane takes when split. */
+  splitRatio = $state(0.5);
+  /** In a pop-out window: the one view it shows. */
+  popout: ViewId | null = popoutView();
+
+  constructor() {
+    if (this.popout) this.panes = [{ views: [this.popout], active: this.popout }];
+  }
+
+  get views(): ViewId[] {
+    return this.panes[this.focusedPane]?.views ?? [];
+  }
+  get activeView(): ViewId {
+    return this.panes[this.focusedPane]?.active ?? "atlas";
+  }
+  set activeView(v: ViewId) {
+    const p = this.panes[this.focusedPane];
+    if (p) p.active = v;
+  }
   /** The kind the Codex view shows. */
   codexKind = $state("people");
   inspectorOpen = $state(true);
@@ -72,8 +123,8 @@ class App {
       const k = this.kind(v.slice(5));
       return { icon: k?.icon ?? "note", label: k?.plural ?? v.slice(5) };
     }
-    const icons = { atlas: "map", history: "history", codex: "book" } as const;
-    return { icon: icons[v as keyof typeof icons], label: t(`view.${v as "atlas" | "history" | "codex"}`) };
+    const icons = { atlas: "map", history: "history", codex: "book", library: "photo" } as const;
+    return { icon: icons[v as keyof typeof icons], label: t(`view.${v as keyof typeof icons}`) };
   }
 
   /** The view that lists entities of `kind`. */
@@ -134,6 +185,15 @@ class App {
       void this.refresh(ev);
     });
     await onReloaded(() => void this.reload());
+    await this.listenForDrops();
+    await onTiles(
+      (p) => this.tileJobs.set(p.asset, { done: p.done, total: p.total }),
+      (d) => {
+        this.tileJobs.delete(d.asset);
+        if (d.error) this.toast(t("atlas.tilesFailed", { error: d.error }), "error");
+        this.tilesReady++;
+      },
+    );
     const st = await api.campaignState();
     if (st) await this.opened(st);
   }
@@ -156,14 +216,113 @@ class App {
     this.linkTypes = linkTypes;
     this.entities.clear();
     for (const e of all) this.entities.set(e.id, e);
+    await this.loadAtlas();
     if (this.selection && !this.entities.has(this.selection)) this.selection = null;
     this.revision++;
+  }
+
+  /**
+   * Image files dropped on the window go to whatever is under the pointer that
+   * accepts them (marked `data-drop`, sent a `mantel-drop` event); else to
+   * the Library.
+   */
+  private async listenForDrops() {
+    const { getCurrentWebview } = await import("@tauri-apps/api/webview");
+    await getCurrentWebview().onDragDropEvent((ev) => {
+      const p = ev.payload;
+      if (p.type !== "drop" || !this.campaign) return;
+      const paths = p.paths.filter((x) => /\.(png|jpe?g|webp|gif|svg|avif)$/i.test(x));
+      if (!paths.length) return;
+      const x = p.position.x / devicePixelRatio;
+      const y = p.position.y / devicePixelRatio;
+      const target = document.elementFromPoint(x, y)?.closest("[data-drop]");
+      const event = new CustomEvent("mantel-drop", { detail: { paths, x, y }, cancelable: true });
+      if (target && !target.dispatchEvent(event)) return;
+      void this.importImages(paths).then((a) => a.length && this.toast(t("library.imported", { count: a.length })));
+    });
+  }
+
+  async loadAssets(): Promise<Asset[]> {
+    this.assets = await api.assets();
+    return this.assets;
+  }
+
+  /** Copy image files into the campaign; returns them, newest first. */
+  async importImages(paths: string[]): Promise<Asset[]> {
+    try {
+      const added = await api.importAssets(paths);
+      await this.loadAssets();
+      return added;
+    } catch (e) {
+      this.error(e);
+      return [];
+    }
+  }
+
+  /** Ask for image files and import them. */
+  async chooseImages(multiple = false): Promise<Asset[]> {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const picked = await open({ multiple, title: t("library.choose"), filters: [{ name: t("atlas.images"), extensions: ["png", "jpg", "jpeg", "webp", "gif", "svg", "avif"] }] });
+    const paths = picked === null ? [] : Array.isArray(picked) ? picked : [picked];
+    return paths.length ? this.importImages(paths) : [];
+  }
+
+  async loadAtlas() {
+    const { maps, items } = await api.atlas();
+    this.maps.clear();
+    for (const m of maps) this.maps.set(m.id, m);
+    this.mapItems.clear();
+    for (const i of items) this.mapItems.set(i.id, i);
+    this.atlasRevision++;
+  }
+
+  /** Open the Atlas on a map, or on where an entity is pinned (or its place’s map). */
+  showOnMap(target: { map?: Id; entity?: Id; placing?: boolean }) {
+    this.showView("atlas");
+    this.atlasFocus = { ...target, seq: (this.atlasFocus?.seq ?? 0) + 1 };
+  }
+
+  /**
+   * Ask for an image and import it as a map of a place. It goes inside the map
+   * of the nearest place around it that has one, and opens for placing.
+   */
+  async importMapFor(place: Id) {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const path = await open({ title: t("atlas.chooseImage"), filters: [{ name: t("atlas.images"), extensions: ["png", "jpg", "jpeg", "webp"] }] });
+    if (typeof path !== "string") return;
+    let parent: Id | null = null;
+    for (const a of this.ancestry(place).slice(0, -1).reverse()) {
+      const m = this.mapsOf(a.id)[0];
+      if (m) {
+        parent = m.id;
+        break;
+      }
+    }
+    try {
+      const map = await api.importMap(place, path, this.entities.get(place)?.name ?? "Map", parent);
+      await this.loadAtlas();
+      this.showOnMap({ map: map.id, placing: !!parent });
+    } catch (e) {
+      this.error(e);
+    }
+  }
+
+  /** Maps of a place, oldest first. */
+  mapsOf(place: Id): MapDef[] {
+    return [...this.maps.values()].filter((m) => m.place === place).sort((a, b) => a.created - b.created);
+  }
+
+  pinsOf(entity: Id): MapItem[] {
+    return [...this.mapItems.values()].filter((i) => i.entity === entity);
   }
 
   async close() {
     await api.closeCampaign();
     this.campaign = null;
     this.entities.clear();
+    this.maps.clear();
+    this.mapItems.clear();
+    this.assets = null;
     this.selection = null;
   }
 
@@ -179,6 +338,7 @@ class App {
       }),
     );
     if (this.selection && !this.entities.has(this.selection)) this.selection = null;
+    if (a.changes.maps.length || a.changes.maps_deleted.length) await this.loadAtlas();
     this.lastChanged = new Set([...a.changes.entities, ...a.changes.deleted]);
     this.revision++;
   }
@@ -263,16 +423,64 @@ class App {
     this.selection = id;
   }
 
+  /** Show a view: where it's already open, else in the focused pane. */
   showView(v: ViewId) {
-    if (!this.views.includes(v)) this.views.push(v);
-    this.activeView = v;
+    const there = this.panes.findIndex((p) => p.active === v);
+    const open = there >= 0 ? there : this.panes.findIndex((p) => p.views.includes(v));
+    if (open >= 0 && (this.panes.length === 1 || open !== this.focusedPane)) this.focusedPane = open;
+    const p = this.panes[this.focusedPane]!;
+    if (!p.views.includes(v)) p.views.push(v);
+    p.active = v;
   }
 
-  closeView(v: ViewId) {
-    const i = this.views.indexOf(v);
-    if (i < 0 || this.views.length === 1) return;
-    this.views.splice(i, 1);
-    if (this.activeView === v) this.activeView = this.views[Math.max(0, i - 1)] ?? "atlas";
+  closeView(v: ViewId, pane = this.focusedPane) {
+    const p = this.panes[pane];
+    if (!p) return;
+    const i = p.views.indexOf(v);
+    if (i < 0) return;
+    if (p.views.length === 1) {
+      // The last tab of the second pane closes the split; the main pane keeps one.
+      if (this.panes.length > 1) this.closeSplit(pane);
+      return;
+    }
+    p.views.splice(i, 1);
+    if (p.active === v) p.active = p.views[Math.max(0, i - 1)] ?? "atlas";
+  }
+
+  /** Open a view in the other pane (making the split if there is none). */
+  splitView(v: ViewId, from = this.focusedPane) {
+    if (this.panes.length === 1) this.panes.push({ views: [], active: v });
+    const to = from === 0 ? 1 : 0;
+    const target = this.panes[to]!;
+    if (!target.views.includes(v)) target.views.push(v);
+    target.active = v;
+    // Move it rather than copy it, unless it's the only tab where it was.
+    const source = this.panes[from]!;
+    if (source.views.length > 1) this.closeView(v, from);
+    this.focusedPane = to;
+  }
+
+  closeSplit(pane = 1) {
+    if (this.panes.length < 2) return;
+    const [gone] = this.panes.splice(pane, 1);
+    const left = this.panes[0]!;
+    for (const v of gone!.views) if (!left.views.includes(v)) left.views.push(v);
+    this.focusedPane = 0;
+  }
+
+  /** Open a view in a window of its own (closing its tab here). */
+  async popOut(v: ViewId) {
+    const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+    const info = this.viewInfo(v);
+    const w = new WebviewWindow(`popout-${Date.now()}`, {
+      url: `index.html#popout=${encodeURIComponent(v)}`,
+      title: `${info.label} · ${this.campaign?.info.name ?? "Mantel"}`,
+      width: 1000,
+      height: 720,
+    });
+    w.once("tauri://error", (e) => this.error(String(e.payload)));
+    const pane = this.panes.findIndex((p) => p.views.includes(v));
+    if (pane >= 0 && this.panes[pane]!.views.length > 1) this.closeView(v, pane);
   }
 
   setInspectorWidth(px: number) {

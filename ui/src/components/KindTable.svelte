@@ -149,7 +149,7 @@
       {#each sorted as e (e.id)}
         <tr class:selected={app.selection === e.id} onclick={() => app.select(e.id)}>
           <td class="name">
-            <button class="ghost" onclick={() => app.select(e.id)}><span style:color={kind.color}><Icon name={kind.icon} size={13} /></span>{e.name}</button>
+            <button class="ghost" data-entity={e.id} onclick={() => app.select(e.id)}><span style:color={kind.color}><Icon name={kind.icon} size={13} /></span>{e.name}</button>
           </td>
           {#each columns as c (c.id)}
             <td class:num={typeof raw(e, c) === "number"}>{display(e, c)}</td>

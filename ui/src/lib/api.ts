@@ -135,6 +135,64 @@ export interface EntityPatch {
   parent?: Id | null;
 }
 
+/** A point in a map’s pixel coordinates. */
+export type Point = [number, number];
+
+/** A map of a place (mantel-core map.rs). */
+export interface MapDef {
+  id: Id;
+  place: Id;
+  name: string;
+  image: string | null;
+  width: number;
+  height: number;
+  background: string | null;
+  parent: Id | null;
+  /** Where this map’s top-left, top-right, bottom-right and bottom-left corners sit on its parent. */
+  anchor: [Point, Point, Point, Point] | null;
+  floor: string | null;
+  floor_order: number;
+  /** Distance units per pixel. */
+  scale: number | null;
+  unit: string;
+  valid: DateRange;
+  visibility: Visibility;
+  created: number;
+}
+
+export type Shape = { type: "pin"; at: Point };
+
+export interface MapItem {
+  id: Id;
+  map: Id;
+  shape: Shape;
+  entity: Id | null;
+  label: string;
+  icon: string;
+  color: string;
+  min_zoom: number | null;
+  max_zoom: number | null;
+  layer: string;
+  valid: DateRange;
+  visibility: Visibility;
+}
+
+export interface Asset {
+  name: string;
+  original: string;
+  mime: string;
+  size: number;
+  created: number;
+}
+
+export interface TileInfo {
+  width: number;
+  height: number;
+  tile: number;
+  max_level: number;
+  format: "png" | "jpg";
+}
+
 export type Command =
   | { cmd: "create_entity"; entity: Entity }
   | { cmd: "update_entity"; id: Id; patch: EntityPatch }
@@ -143,11 +201,17 @@ export type Command =
   | { cmd: "delete_field_value"; id: Id }
   | { cmd: "put_link"; link: Link }
   | { cmd: "delete_link"; id: Id }
+  | { cmd: "put_map"; map: MapDef }
+  | { cmd: "delete_map"; id: Id }
+  | { cmd: "put_map_item"; item: MapItem }
+  | { cmd: "delete_map_item"; id: Id }
   | { cmd: "batch"; commands: Command[] };
 
 export interface Changes {
   entities: Id[];
   deleted: Id[];
+  maps: Id[];
+  maps_deleted: Id[];
 }
 
 export interface Applied {
@@ -235,7 +299,72 @@ export const api = {
   snapshot: (label?: string) => invoke<SnapshotInfo>("snapshot", { label: label ?? null }),
   snapshots: () => invoke<SnapshotInfo[]>("snapshots"),
   restoreSnapshot: (name: string) => invoke<CampaignState>("restore_snapshot", { name }),
+  atlas: () => invoke<{ maps: MapDef[]; items: MapItem[] }>("atlas"),
+  assets: () => invoke<Asset[]>("assets"),
+  importAssets: (paths: string[]) => invoke<Asset[]>("import_assets", { paths }),
+  tileInfo: (asset: string) => invoke<TileInfo | null>("tile_info", { asset }),
+  /** Start cutting an image’s tiles; null while they’re being made (watch onTiles). */
+  ensureTiles: (asset: string) => invoke<TileInfo | null>("ensure_tiles", { asset }),
+  importMap: (place: Id, path: string, name: string, parent?: Id | null, anchor?: MapDef["anchor"]) =>
+    invoke<MapDef>("import_map", { place, path, name, parent: parent ?? null, anchor: anchor ?? null }),
 };
+
+/** Where the window loads campaign files from (the app’s mtl:// protocol). */
+const MTL = navigator.userAgent.includes("Windows") ? "http://mtl.localhost" : "mtl://localhost";
+export const assetUrl = (name: string) => `${MTL}/asset/${name}`;
+/** A small version of an image (made by the app on first use). */
+export const thumbUrl = (name: string) => `${MTL}/thumb/${name}`;
+export const tileUrl = (asset: string, info: TileInfo, level: number, x: number, y: number) =>
+  `${MTL}/tile/${asset.split(".")[0]}/${level}/${x}_${y}.${info.format}`;
+
+export function onTiles(
+  progress: (p: { asset: string; done: number; total: number }) => void,
+  done: (d: { asset: string; info: TileInfo | null; error: string | null }) => void,
+): Promise<UnlistenFn[]> {
+  return Promise.all([
+    listen<{ asset: string; done: number; total: number }>("tiles-progress", (e) => progress(e.payload)),
+    listen<{ asset: string; info: TileInfo | null; error: string | null }>("tiles-done", (e) => done(e.payload)),
+  ]);
+}
+
+/** A new map, as the Rust `Map::new` makes it. */
+export function newMap(place: Id, name: string, width: number, height: number): MapDef {
+  return {
+    id: crypto.randomUUID(),
+    place,
+    name,
+    image: null,
+    width,
+    height,
+    background: null,
+    parent: null,
+    anchor: null,
+    floor: null,
+    floor_order: 0,
+    scale: null,
+    unit: "miles",
+    valid: {},
+    visibility: { level: "gm_only" },
+    created: 0,
+  };
+}
+
+export function newPin(map: Id, at: Point, entity: Id | null): MapItem {
+  return {
+    id: crypto.randomUUID(),
+    map,
+    shape: { type: "pin", at },
+    entity,
+    label: "",
+    icon: "",
+    color: "",
+    min_zoom: null,
+    max_zoom: null,
+    layer: "",
+    valid: {},
+    visibility: { level: "gm_only" },
+  };
+}
 
 export function onChanged(f: (e: ChangedEvent) => void): Promise<UnlistenFn> {
   return listen<ChangedEvent>("campaign-changed", (ev) => f(ev.payload));

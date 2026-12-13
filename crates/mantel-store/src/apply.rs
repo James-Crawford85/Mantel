@@ -8,6 +8,9 @@ use mantel_core::{Command, CommandError, Entity, EntityBundle, EntityPatch, Id, 
 use rusqlite::Connection;
 use serde::Serialize;
 
+use crate::maps::{
+    child_maps, get_item, get_map, items_of_entity, items_of_map, maps_of_place, put_item, put_map,
+};
 use crate::rows::{
     get_entity, get_link, get_value, links_of, put_entity, put_link, put_value, values_of,
 };
@@ -20,9 +23,21 @@ pub struct Changes {
     pub entities: BTreeSet<Id>,
     /// Entities removed.
     pub deleted: BTreeSet<Id>,
+    /// Maps created or changed, including ones whose items changed.
+    pub maps: BTreeSet<Id>,
+    /// Maps removed.
+    pub maps_deleted: BTreeSet<Id>,
 }
 
 impl Changes {
+    fn map_touched(&mut self, id: Id) {
+        self.maps_deleted.remove(&id);
+        self.maps.insert(id);
+    }
+    fn map_removed(&mut self, id: Id) {
+        self.maps.remove(&id);
+        self.maps_deleted.insert(id);
+    }
     fn touched(&mut self, id: Id) {
         self.deleted.remove(&id);
         self.entities.insert(id);
@@ -128,6 +143,13 @@ pub(crate) fn apply(ctx: &mut Ctx, cmd: &Command) -> Result<Command, StoreError>
                     ..Default::default()
                 };
                 undo.push(apply(ctx, &Command::UpdateEntity { id: child, patch })?);
+            }
+            // Pins standing for it, and its maps, go with it.
+            for item in items_of_entity(ctx.conn, *id)? {
+                undo.push(apply(ctx, &Command::DeleteMapItem { id: item.id })?);
+            }
+            for map in maps_of_place(ctx.conn, *id)? {
+                undo.push(apply(ctx, &Command::DeleteMap { id: map.id })?);
             }
             let bundle = EntityBundle {
                 values: values_of(ctx.conn, *id)?,
@@ -243,6 +265,113 @@ pub(crate) fn apply(ctx: &mut Ctx, cmd: &Command) -> Result<Command, StoreError>
             ctx.changes.touched(before.from);
             ctx.changes.touched(before.to);
             Ok(Command::PutLink { link: before })
+        }
+        Command::PutMap { map } => {
+            let place = require_entity(ctx.conn, map.place)?;
+            if place.kind != "place" {
+                let name = ctx
+                    .kinds
+                    .get(&place.kind)
+                    .map_or(place.kind.clone(), |k| k.name.to_lowercase());
+                return Err(CommandError::MapOwner(name).into());
+            }
+            if map.name.trim().is_empty() {
+                return Err(CommandError::EmptyName.into());
+            }
+            if map.width == 0 || map.height == 0 {
+                return Err(CommandError::MapSize.into());
+            }
+            if !map.valid.is_valid() {
+                return Err(CommandError::BadRange.into());
+            }
+            if map.scale.is_some_and(|s| !(s.is_finite() && s > 0.0)) {
+                return Err(CommandError::BadPoint.into());
+            }
+            if let Some(a) = &map.anchor {
+                if !mantel_core::map::anchor_is_valid(a) {
+                    return Err(CommandError::BadAnchor.into());
+                }
+            }
+            if let Some(mut p) = map.parent {
+                // The parent must exist and not be this map or inside it.
+                loop {
+                    if p == map.id {
+                        return Err(CommandError::MapCycle.into());
+                    }
+                    let pm = get_map(ctx.conn, p)?.ok_or(CommandError::NotFound(p))?;
+                    match pm.parent {
+                        Some(next) => p = next,
+                        None => break,
+                    }
+                }
+            }
+            let before = get_map(ctx.conn, map.id)?;
+            let mut m = map.clone();
+            m.created = match &before {
+                Some(b) => b.created,
+                None if m.created > 0 => m.created, // put back by undo
+                None => ctx.now,
+            };
+            put_map(ctx.conn, &m)?;
+            ctx.changes.map_touched(m.id);
+            Ok(match before {
+                Some(b) => Command::PutMap { map: b },
+                None => Command::DeleteMap { id: m.id },
+            })
+        }
+        Command::DeleteMap { id } => {
+            let map = get_map(ctx.conn, *id)?.ok_or(CommandError::NotFound(*id))?;
+            let mut undo = Vec::new();
+            // Maps inside it become free-standing.
+            for mut child in child_maps(ctx.conn, *id)? {
+                child.parent = None;
+                child.anchor = None;
+                undo.push(apply(ctx, &Command::PutMap { map: child })?);
+            }
+            let items = items_of_map(ctx.conn, *id)?;
+            ctx.conn
+                .execute("DELETE FROM map_items WHERE map = ?1", [id.to_string()])?;
+            ctx.conn
+                .execute("DELETE FROM maps WHERE id = ?1", [id.to_string()])?;
+            ctx.changes.map_removed(*id);
+            // Undo puts the map back first, then its items, then re-anchors children.
+            let mut restore = vec![Command::PutMap { map }];
+            restore.extend(items.into_iter().map(|item| Command::PutMapItem { item }));
+            undo.reverse();
+            restore.extend(undo);
+            Ok(Command::Batch { commands: restore })
+        }
+        Command::PutMapItem { item } => {
+            if get_map(ctx.conn, item.map)?.is_none() {
+                return Err(CommandError::NotFound(item.map).into());
+            }
+            if let Some(e) = item.entity {
+                require_entity(ctx.conn, e)?;
+            }
+            let mantel_core::Shape::Pin { at } = &item.shape;
+            if at.iter().any(|v| !v.is_finite()) {
+                return Err(CommandError::BadPoint.into());
+            }
+            if !item.valid.is_valid() {
+                return Err(CommandError::BadRange.into());
+            }
+            let before = get_item(ctx.conn, item.id)?;
+            put_item(ctx.conn, item)?;
+            ctx.changes.map_touched(item.map);
+            if let Some(b) = &before {
+                ctx.changes.map_touched(b.map);
+            }
+            Ok(match before {
+                Some(b) => Command::PutMapItem { item: b },
+                None => Command::DeleteMapItem { id: item.id },
+            })
+        }
+        Command::DeleteMapItem { id } => {
+            let before = get_item(ctx.conn, *id)?.ok_or(CommandError::NotFound(*id))?;
+            ctx.conn
+                .execute("DELETE FROM map_items WHERE id = ?1", [id.to_string()])?;
+            ctx.changes.map_touched(before.map);
+            Ok(Command::PutMapItem { item: before })
         }
         Command::Batch { commands } => {
             let mut undo = Vec::with_capacity(commands.len());

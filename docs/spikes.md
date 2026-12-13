@@ -63,7 +63,7 @@ Measured on the development machine (Windows 11, release builds for Rust).
 
 **Question:** can a WebGL renderer in the app's WebView pan and zoom smoothly from a whole world down to a city street, with nested maps, thousands of pins and labels?
 
-**Code:** [ui/spike-atlas.html](../ui/spike-atlas.html) and [ui/src/spikes/atlas.ts](../ui/src/spikes/atlas.ts) (PixiJS 8.23, WebGL). Open `/spike-atlas.html#bench` in the dev app to rerun the benchmark.
+**Code:** removed once the real Atlas replaced it (Milestone 1, 2026-12-13); see `ui/src/lib/atlas/renderer.ts`, which keeps its lessons. The spike is in git history before that if the benchmark is wanted again.
 
 **Setup:**
 - Three nested maps: a world 20,480 units across; a region inside it with 8× more detail; a city inside the region with 64× more detail than the world. Each map is a pyramid of 256 px tiles (generated in a canvas, standing in for decoded image tiles).

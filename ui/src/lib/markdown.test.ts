@@ -112,6 +112,22 @@ describe("Markdown round trip", () => {
     expect(secrets).toBe(0);
   });
 
+  it("keeps images from the assets", () => {
+    const name = "0123456789abcdef0123456789abcdef.png";
+    const md = `The gate:\n\n![Iron gate](asset:${name})`;
+    const doc = parseMarkdown(md);
+    let found: { name: string; alt: string } | null = null;
+    doc.descendants((n) => {
+      if (n.type.name === "image") found = n.attrs as { name: string; alt: string };
+    });
+    expect(found).toEqual({ name, alt: "Iron gate" });
+    expect(toMarkdown(doc)).toBe(md);
+  });
+
+  it("drops images that aren't assets", () => {
+    expect(toMarkdown(parseMarkdown("![x](https://example.com/a.png)"))).toBe("");
+  });
+
   it("treats a bad entity link as text", () => {
     const doc = parseMarkdown("See [[not-an-id|Someone]].");
     expect(doc.textContent).toBe("See [[not-an-id|Someone]].");

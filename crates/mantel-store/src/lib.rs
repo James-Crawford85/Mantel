@@ -3,6 +3,8 @@
 //! history, and snapshots.
 
 mod apply;
+pub mod assets;
+mod maps;
 mod rows;
 pub mod schema;
 mod search;
@@ -51,6 +53,8 @@ pub enum StoreError {
     Sqlite(#[from] rusqlite::Error),
     #[error("file error: {0}")]
     Io(#[from] std::io::Error),
+    #[error("Mantel can't use “.{0}” files; use PNG, JPEG, WebP, GIF, AVIF or SVG")]
+    Unsupported(String),
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;
@@ -440,6 +444,30 @@ impl Campaign {
     /// Every field value of every entity of `kind`, for list views.
     pub fn values_of_kind(&self, kind: &str) -> Result<Vec<mantel_core::FieldValue>> {
         rows::values_of_kind(&self.conn, kind)
+    }
+
+    /// Every map in the campaign.
+    pub fn maps(&self) -> Result<Vec<mantel_core::Map>> {
+        maps::all_maps(&self.conn)
+    }
+
+    pub fn map(&self, id: Id) -> Result<Option<mantel_core::Map>> {
+        maps::get_map(&self.conn, id)
+    }
+
+    /// The pins and other things drawn on a map.
+    pub fn map_items(&self, map: Id) -> Result<Vec<mantel_core::MapItem>> {
+        maps::items_of_map(&self.conn, map)
+    }
+
+    /// Everything drawn on every map.
+    pub fn all_map_items(&self) -> Result<Vec<mantel_core::MapItem>> {
+        maps::all_items(&self.conn)
+    }
+
+    /// The pins that stand for an entity, on any map.
+    pub fn pins_of(&self, entity: Id) -> Result<Vec<mantel_core::MapItem>> {
+        maps::items_of_entity(&self.conn, entity)
     }
 
     /// Every field value in the campaign.

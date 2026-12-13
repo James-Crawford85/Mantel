@@ -19,7 +19,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' asset: data: blob:; style-src 'self' 'unsafe-inline'"
+      "csp": "default-src 'self'; img-src 'self' asset: data: blob: mtl: http://mtl.localhost; connect-src 'self' ipc: http://ipc.localhost mtl: http://mtl.localhost; style-src 'self' 'unsafe-inline'"
     }
   },
   "bundle": {

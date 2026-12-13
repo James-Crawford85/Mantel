@@ -108,6 +108,26 @@ pub const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE history ADD COLUMN merge_key TEXT;
     "#,
+    // 4: maps and the things drawn on them (design §8). The whole object is
+    // kept as JSON; the columns are there to look things up.
+    r#"
+    CREATE TABLE maps (
+        id      TEXT PRIMARY KEY,
+        place   TEXT NOT NULL,
+        parent  TEXT,
+        data    TEXT NOT NULL
+    );
+    CREATE INDEX maps_place ON maps(place);
+    CREATE INDEX maps_parent ON maps(parent);
+    CREATE TABLE map_items (
+        id      TEXT PRIMARY KEY,
+        map     TEXT NOT NULL,
+        entity  TEXT,
+        data    TEXT NOT NULL
+    );
+    CREATE INDEX map_items_map ON map_items(map);
+    CREATE INDEX map_items_entity ON map_items(entity);
+    "#,
 ];
 
 /// The schema version this build of Mantel writes.

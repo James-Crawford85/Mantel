@@ -3,9 +3,9 @@
   import type { Transaction } from "@tiptap/pm/state";
   import { Placeholder } from "@tiptap/extensions";
   import { onDestroy, onMount } from "svelte";
-  import type { Command, Id, Link } from "../lib/api";
+  import { assetUrl, type Command, type Id, type Link } from "../lib/api";
   import { t } from "../lib/i18n";
-  import { extensions, parseMarkdown, toMarkdown } from "../lib/markdown";
+  import { extensions, parseMarkdown, setImageSource, toMarkdown } from "../lib/markdown";
   import { app } from "../lib/state.svelte";
   import EntityPicker, { type Pick } from "./EntityPicker.svelte";
   import Icon from "./Icon.svelte";
@@ -35,7 +35,32 @@
     });
   }
 
+  setImageSource(assetUrl);
+
+  /** Put images (by asset name) into the text at a position, or at the cursor. */
+  function insertImages(names: { name: string; alt: string }[], pos?: number) {
+    if (!editor || !names.length) return;
+    const content = names.map((n) => ({ type: "image", attrs: { name: n.name, alt: n.alt } }));
+    const chain = editor.chain().focus();
+    (pos === undefined ? chain : chain.setTextSelection(pos)).insertContent(content).run();
+  }
+
+  async function chooseImage() {
+    const added = await app.chooseImages(true);
+    insertImages(added.map((a) => ({ name: a.name, alt: a.original.replace(/\.[^.]+$/, "") })));
+  }
+
+  /** Image files dropped on the editor (sent by the app's drop handler). */
+  async function dropped(e: Event) {
+    const { paths, x, y } = (e as CustomEvent<{ paths: string[]; x: number; y: number }>).detail;
+    e.preventDefault();
+    const pos = editor?.view.posAtCoords({ left: x, top: y })?.pos;
+    const added = await app.importImages(paths);
+    insertImages(added.map((a) => ({ name: a.name, alt: a.original.replace(/\.[^.]+$/, "") })), pos);
+  }
+
   onMount(() => {
+    wrap?.addEventListener("mantel-drop", dropped);
     saved = body;
     editor = new Editor({
       element: element!,
@@ -185,13 +210,14 @@
       { icon: "quote", label: t("editor.quote"), active: () => ed.isActive("blockquote"), run: () => chain().toggleBlockquote().run() },
       "|",
       { icon: "link", label: t("editor.link"), active: () => false, run: () => openPicker(ed.state.selection.from, ed.state.selection.to) },
+      { icon: "photo", label: t("image.insert"), active: () => false, run: () => void chooseImage() },
       { icon: "speakerphone", label: t("editor.readAloud"), active: () => ed.isActive("callout"), run: wrapToggle("callout", { variant: "read-aloud" }) },
       { icon: "lock", label: t("editor.secret"), active: () => ed.isActive("secret"), run: wrapToggle("secret", { to: null }) },
     ];
   });
 </script>
 
-<div class="rich" bind:this={wrap} style:--secret-label={JSON.stringify(t("editor.secretLabel"))} style:--known-label={JSON.stringify(t("editor.knownLabel"))}>
+<div class="rich" data-drop bind:this={wrap} style:--secret-label={JSON.stringify(t("editor.secretLabel"))} style:--known-label={JSON.stringify(t("editor.knownLabel"))}>
   <div class="toolbar" role="toolbar" aria-label={t("editor.toolbar")}>
     {#each tools as tool, i (i)}
       {#if tool === "|"}
@@ -229,6 +255,16 @@
 </div>
 
 <style>
+  .rich :global(img.asset-image) {
+    display: block;
+    max-width: 100%;
+    max-height: 420px;
+    border-radius: 6px;
+    margin: 6px 0;
+  }
+  .rich :global(img.asset-image.ProseMirror-selectednode) {
+    outline: 2px solid var(--accent, #3b82c4);
+  }
   .rich {
     position: relative;
     border: 1px solid var(--border);

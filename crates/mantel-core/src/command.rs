@@ -7,6 +7,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::kinds::KindRegistry;
+use crate::map::{Map, MapItem};
 use crate::model::{DateRange, Entity, EntityBundle, FieldValue, Id, Link, Visibility};
 
 /// One change to a campaign.
@@ -42,6 +43,22 @@ pub enum Command {
         link: Link,
     },
     DeleteLink {
+        id: Id,
+    },
+    /// Insert or replace a map (by its id).
+    PutMap {
+        map: Map,
+    },
+    /// Remove a map with everything drawn on it. Maps anchored in it stay,
+    /// unanchored.
+    DeleteMap {
+        id: Id,
+    },
+    /// Insert or replace a pin or other map item (by its id).
+    PutMapItem {
+        item: MapItem,
+    },
+    DeleteMapItem {
         id: Id,
     },
     /// Several commands applied together, undone together.
@@ -230,6 +247,16 @@ pub enum CommandError {
     },
     #[error("something can't be linked to itself")]
     SelfLink,
+    #[error("a map must belong to a place, not a {0}")]
+    MapOwner(String),
+    #[error("a map needs a size of at least one pixel")]
+    MapSize,
+    #[error("a map's corners must make a shape that doesn't fold over itself")]
+    BadAnchor,
+    #[error("that would put a map inside itself")]
+    MapCycle,
+    #[error("map positions must be numbers")]
+    BadPoint,
 }
 
 /// Checks that need only the command and the kinds (the store checks the rest).

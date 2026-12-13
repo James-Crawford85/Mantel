@@ -6,6 +6,7 @@
   import EntityPicker, { type Pick } from "./EntityPicker.svelte";
   import FieldEditor from "./FieldEditor.svelte";
   import Icon from "./Icon.svelte";
+  import ImagePicker from "./ImagePicker.svelte";
   import LinksPanel from "./LinksPanel.svelte";
   import RichText from "./RichText.svelte";
 
@@ -146,6 +147,12 @@
   <div class="inspector">
     <div class="head">
       <span class="kind" style:color={kind.color}><Icon name={kind.icon} size={14} />{kind.name}</span>
+      <span class="grow"></span>
+      {#if app.pinsOf(e.id).length || app.mapsOf(e.id).length}
+        <button class="ghost icon-btn" title={t("atlas.showOnMap")} aria-label={t("atlas.showOnMap")} onclick={() => app.showOnMap({ entity: e.id })}>
+          <Icon name="map" size={15} />
+        </button>
+      {/if}
       <button class="ghost icon-btn danger" title={t("inspector.delete")} aria-label={t("inspector.delete")} onclick={() => app.deleteEntity(e.id)}>
         <Icon name="trash" size={15} />
       </button>
@@ -158,6 +165,12 @@
       bind:value={name}
       onblur={commitName}
       onkeydown={enterCommits}
+    />
+
+    <ImagePicker
+      value={e.image}
+      label={t("image.main")}
+      onchange={(v) => app.run(t("image.setLabel", { name: e.name }), { cmd: "update_entity", id: e.id, patch: { image: v } })}
     />
 
     <div class="field">
@@ -232,6 +245,16 @@
     {/key}
 
     <LinksPanel {bundle} />
+
+    {#if e.kind === "place"}
+      <h3>{t("atlas.maps")}</h3>
+      {#each app.mapsOf(e.id) as m (m.id)}
+        <button class="ghost map-row" onclick={() => app.showOnMap({ map: m.id })}>
+          <Icon name="map" size={14} />{m.name}{#if m.floor}<span class="muted"> · {m.floor}</span>{/if}
+        </button>
+      {/each}
+      <button class="ghost map-row" onclick={() => app.importMapFor(e.id)}><Icon name="photo-plus" size={14} />{t("atlas.importFor")}</button>
+    {/if}
   </div>
 {/if}
 
@@ -250,6 +273,13 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+  }
+  .grow {
+    flex: 1;
+  }
+  .map-row {
+    justify-content: flex-start;
+    gap: 6px;
   }
   .kind {
     display: inline-flex;

@@ -1,6 +1,7 @@
 // Hide the console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod atlas;
 mod settings;
 
 use std::path::PathBuf;
@@ -15,16 +16,16 @@ use settings::{RecentCampaign, Settings};
 
 /// The open campaign, if any. One per app; Mantel opens one campaign at a time.
 #[derive(Default)]
-struct Open(Mutex<Option<Campaign>>);
+pub(crate) struct Open(pub(crate) Mutex<Option<Campaign>>);
 
 /// Errors reach the interface as plain messages.
-type Res<T> = Result<T, String>;
+pub(crate) type Res<T> = Result<T, String>;
 
-fn msg(e: impl std::fmt::Display) -> String {
+pub(crate) fn msg(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-fn with<T>(state: &State<Open>, f: impl FnOnce(&mut Campaign) -> Res<T>) -> Res<T> {
+pub(crate) fn with<T>(state: &State<Open>, f: impl FnOnce(&mut Campaign) -> Res<T>) -> Res<T> {
     let mut guard = state.0.lock().map_err(msg)?;
     let c = guard
         .as_mut()
@@ -69,7 +70,7 @@ struct ChangedEvent {
     redo: Option<String>,
 }
 
-fn changed(app: &AppHandle, c: &Campaign, applied: &Applied) -> Res<()> {
+pub(crate) fn changed(app: &AppHandle, c: &Campaign, applied: &Applied) -> Res<()> {
     let ev = ChangedEvent {
         label: applied.label.clone(),
         changes: applied.changes.clone(),
@@ -198,6 +199,7 @@ fn export_markdown(state: State<Open>, parent: String) -> Res<mantel_io::markdow
                 entities: &entities,
                 values: &values,
                 links: &links,
+                assets_dir: Some(&c.dir().join("assets")),
             },
             std::path::Path::new(&parent),
         )
@@ -323,12 +325,24 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Open::default())
+        .manage(atlas::TileJobs::default())
+        .register_asynchronous_uri_scheme_protocol("mtl", atlas::protocol)
         .setup(|app| {
             // Make sure the settings folder exists.
             if let Ok(dir) = app.path().app_config_dir() {
                 let _ = std::fs::create_dir_all(dir);
             }
             Ok(())
+        })
+        // Pop-out windows belong to the main one: they close with it.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                for (label, w) in window.app_handle().webview_windows() {
+                    if label != "main" {
+                        let _ = w.close();
+                    }
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             app_info,
@@ -356,6 +370,12 @@ fn main() {
             snapshot,
             snapshots,
             restore_snapshot,
+            atlas::atlas,
+            atlas::assets,
+            atlas::import_assets,
+            atlas::tile_info,
+            atlas::ensure_tiles,
+            atlas::import_map,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Mantel");

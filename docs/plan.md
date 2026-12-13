@@ -114,10 +114,12 @@ Sizes are relative: **S** (an evening or two), **M** (a few sessions), **L** (a 
 | 1.17 Markdown folder export (everything, no filter yet) | S | Early escape hatch for your data |
 
 **Done when**
-- The starting region of your Pathfinder campaign is in Mantel: a world map, a region map nested in it, a city map nested in that, with places, NPCs and factions linked together.
+- The starting region of your campaign is in Mantel: a world map, a region map nested in it, a city map nested in that, with places, NPCs and factions linked together.
 - Panning and zooming through all three levels is smooth.
 - Any entity is found from the palette within a few keystrokes.
 - Export to Markdown produces readable files.
+
+**Status (2026-12-13):** all tasks built. The done-when run used a made-up region: a 12000×8000 px world with a region map and a city map nested in it, a keep with three floors, and places, an NPC and a faction linked together. Zooming with the mouse wheel from the whole world down to the keep kept every frame under 7 ms. Each entity was the top palette hit after three or four letters, and the export read cleanly. Entering your own campaign's region is the part left for you.
 
 **Checkpoint:** from here Mantel is useful for your campaign prep, so dogfooding starts. Problems found while prepping feed into the next milestones.
 

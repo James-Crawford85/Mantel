@@ -2,6 +2,7 @@
   import { api, inTauri } from "./lib/api";
   import { app } from "./lib/state.svelte";
   import StartScreen from "./components/StartScreen.svelte";
+  import HoverCard from "./components/HoverCard.svelte";
   import Toasts from "./components/Toasts.svelte";
   import Workspace from "./components/Workspace.svelte";
 
@@ -61,3 +62,4 @@
   {/if}
 {/if}
 <Toasts />
+<HoverCard />

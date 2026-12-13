@@ -3,6 +3,14 @@
   import { api, type SearchHit } from "../lib/api";
   import { app, MAIN_KINDS, type ViewId } from "../lib/state.svelte";
   import Icon from "./Icon.svelte";
+  import { onMount } from "svelte";
+
+  let input: HTMLInputElement;
+  // `autofocus` misses when the palette opens while another element (the map) has focus.
+  onMount(() => {
+    input.focus();
+    requestAnimationFrame(() => document.activeElement !== input && input?.focus());
+  });
 
   interface Item {
     id: string;
@@ -19,7 +27,7 @@
   let index = $state(0);
   let list = $state<HTMLElement | null>(null);
 
-  const views: ViewId[] = ["atlas", ...MAIN_KINDS.map((k) => `kind:${k}` as ViewId), "codex", "history"];
+  const views: ViewId[] = ["atlas", ...MAIN_KINDS.map((k) => `kind:${k}` as ViewId), "codex", "library", "history"];
 
   // Entity search runs in the database (full-text, names ranked first).
   let hits = $state<SearchHit[]>([]);
@@ -59,6 +67,14 @@
       run: () => app.redo(),
     },
     { id: "snapshot", label: t("cmd.snapshot"), icon: "camera", run: () => app.showView("history") },
+    ...(app.selection && (app.pinsOf(app.selection).length || app.mapsOf(app.selection).length)
+      ? [{ id: "show-on-map", label: t("atlas.showOnMap"), icon: "map", run: () => app.showOnMap({ entity: app.selection! }) }]
+      : []),
+    ...(app.selection && app.entities.get(app.selection)?.kind === "place"
+      ? [{ id: "import-map", label: t("atlas.importFor"), icon: "photo-plus", run: () => void app.importMapFor(app.selection!) }]
+      : []),
+    { id: "split-view", label: t("cmd.splitView"), icon: "layout-columns", run: () => app.splitView(app.activeView) },
+    { id: "pop-out", label: t("cmd.popOut"), icon: "external-link", run: () => void app.popOut(app.activeView) },
     { id: "export-md", label: t("cmd.exportMarkdown"), icon: "file-export", run: () => app.exportMarkdown() },
     ...views.map((v) => ({ id: `view-${v}`, label: t("cmd.view", { name: app.viewInfo(v).label }), icon: app.viewInfo(v).icon, run: () => app.showView(v) })),
     { id: "inspector", label: t("cmd.toggleInspector"), icon: "layout-sidebar-right", run: () => (app.inspectorOpen = !app.inspectorOpen) },
@@ -152,15 +168,14 @@
   <div class="palette" role="dialog" aria-label={t("title.search")} tabindex="-1" onclick={(e) => e.stopPropagation()}>
     <div class="search">
       <Icon name="search" />
-      <!-- svelte-ignore a11y_autofocus -->
       <input
+        bind:this={input}
         bind:value={query}
         placeholder={t("title.search")}
         aria-label={t("title.search")}
         aria-controls="palette-list"
         aria-activedescendant="palette-{index}"
         onkeydown={key}
-        autofocus
       />
     </div>
     <ul id="palette-list" role="listbox" bind:this={list}>

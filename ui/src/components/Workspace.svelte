@@ -1,17 +1,14 @@
 <script lang="ts">
   import { t } from "../lib/i18n";
   import { app, MAIN_KINDS, type ViewId } from "../lib/state.svelte";
-  import AtlasView from "./AtlasView.svelte";
-  import CodexView from "./CodexView.svelte";
   import CommandPalette from "./CommandPalette.svelte";
-  import HistoryView from "./HistoryView.svelte";
   import Icon from "./Icon.svelte";
   import Inspector from "./Inspector.svelte";
-  import KindView from "./KindView.svelte";
+  import Pane from "./Pane.svelte";
   import TimelineStrip from "./TimelineStrip.svelte";
   import TitleBar from "./TitleBar.svelte";
 
-  const activities: ViewId[] = ["atlas", ...MAIN_KINDS.map((k) => `kind:${k}` as ViewId), "codex"];
+  const activities: ViewId[] = ["atlas", ...MAIN_KINDS.map((k) => `kind:${k}` as ViewId), "codex", "library"];
 
   function startResize(e: PointerEvent) {
     const handle = e.currentTarget as HTMLElement;
@@ -27,15 +24,30 @@
     handle.addEventListener("pointerup", up);
   }
 
+  let mainEl: HTMLElement;
+  function startSplit(e: PointerEvent) {
+    const handle = e.currentTarget as HTMLElement;
+    handle.setPointerCapture(e.pointerId);
+    const box = mainEl.getBoundingClientRect();
+    const move = (ev: PointerEvent) => (app.splitRatio = Math.min(0.8, Math.max(0.2, (ev.clientX - box.left) / box.width)));
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+  }
+
   function resizeKey(e: KeyboardEvent) {
     if (e.key === "ArrowLeft") app.setInspectorWidth(app.inspectorWidth + 20);
     if (e.key === "ArrowRight") app.setInspectorWidth(app.inspectorWidth - 20);
   }
 </script>
 
-<div class="workspace" style:--inspector-w="{app.inspectorOpen ? app.inspectorWidth : 0}px">
+<div class="workspace" class:popout={!!app.popout} style:--split={app.splitRatio} style:--inspector-w="{app.inspectorOpen ? app.inspectorWidth : 0}px">
   <TitleBar />
 
+  {#if !app.popout}
   <nav class="activity" aria-label="Views">
     {#each activities as v (v)}
       <button
@@ -69,35 +81,27 @@
       <Icon name="layout-sidebar-right" size={20} />
     </button>
   </nav>
+  {/if}
 
-  <main class="main">
-    <div class="tabs" role="tablist">
-      {#each app.views as v (v)}
-        <div class="tab" class:active={app.activeView === v}>
-          <button class="ghost" role="tab" aria-selected={app.activeView === v} onclick={() => (app.activeView = v)}>
-            <Icon name={app.viewInfo(v).icon} size={14} />{app.viewInfo(v).label}
-          </button>
-          {#if app.views.length > 1}
-            <button class="ghost icon-btn close" aria-label="Close {app.viewInfo(v).label}" onclick={() => app.closeView(v)}>
-              <Icon name="x" size={12} />
-            </button>
-          {/if}
-        </div>
-      {/each}
-    </div>
-    <div class="view" role="tabpanel">
-      {#if app.activeView === "atlas"}
-        <AtlasView />
-      {:else if app.activeView === "history"}
-        <HistoryView />
-      {:else if app.activeView === "codex"}
-        <CodexView />
-      {:else}
-        {#key app.activeView}
-          <KindView kind={app.activeView.slice(5)} />
-        {/key}
-      {/if}
-    </div>
+  <main class="main" bind:this={mainEl}>
+    <Pane index={0} />
+    {#if app.panes.length > 1}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+      <div
+        class="pane-split"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={t("pane.resize")}
+        aria-valuenow={Math.round(app.splitRatio * 100)}
+        tabindex="0"
+        onpointerdown={startSplit}
+        onkeydown={(e) => {
+          if (e.key === "ArrowLeft") app.splitRatio = Math.max(0.2, app.splitRatio - 0.05);
+          if (e.key === "ArrowRight") app.splitRatio = Math.min(0.8, app.splitRatio + 0.05);
+        }}
+      ></div>
+      <Pane index={1} />
+    {/if}
   </main>
 
   {#if app.inspectorOpen}
@@ -162,41 +166,35 @@
   .main {
     grid-area: main;
     display: flex;
-    flex-direction: column;
     min-width: 0;
     min-height: 0;
   }
-  .tabs {
-    display: flex;
-    gap: 1px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
-    padding: 0 4px;
+  .main > :global(.pane:first-child) {
+    flex: var(--split) 1 0;
+  }
+  .main > :global(.pane:last-child:not(:first-child)) {
+    flex: calc(1 - var(--split)) 1 0;
+  }
+  /* A grow under 1 would hand a lone pane only part of the room. */
+  .main > :global(.pane:only-child) {
+    flex: 1 1 0;
+  }
+  .pane-split {
+    width: 5px;
+    cursor: col-resize;
+    background: var(--border);
+    background-clip: content-box;
+    padding: 0 2px;
     flex-shrink: 0;
   }
-  .tab {
-    display: flex;
-    align-items: center;
-    border-bottom: 2px solid transparent;
+  .pane-split:hover,
+  .pane-split:focus-visible {
+    background: var(--accent);
+    background-clip: content-box;
+    outline: none;
   }
-  .tab.active {
-    border-bottom-color: var(--accent);
-  }
-  .tab button {
-    border-radius: 0;
-    color: var(--text-muted);
-  }
-  .tab.active button {
-    color: var(--text);
-  }
-  .close {
-    opacity: 0.6;
-  }
-  .view {
-    flex: 1;
-    min-height: 0;
-    overflow: auto;
-    position: relative;
+  .workspace.popout {
+    grid-template-columns: 0 minmax(0, 1fr) auto var(--inspector-w);
   }
   .splitter {
     grid-area: split;

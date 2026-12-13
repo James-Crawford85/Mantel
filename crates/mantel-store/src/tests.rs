@@ -452,6 +452,7 @@ fn upgrading_an_older_campaign_builds_the_search_index() {
                 "DROP TRIGGER entities_search_insert; DROP TRIGGER entities_search_delete;
                  DROP TRIGGER entities_search_update; DROP TABLE search;
                  ALTER TABLE history DROP COLUMN merge_key;
+                 DROP TABLE map_items; DROP TABLE maps;
                  UPDATE meta SET value = '1' WHERE key = 'schema_version';",
             )
             .unwrap();
@@ -591,4 +592,175 @@ fn values_of_kind_lists_only_that_kind() {
     let places = c.values_of_kind("place").unwrap();
     assert_eq!(places.len(), 1);
     assert_eq!(places[0].field, "population");
+}
+
+fn put_map(c: &mut Campaign, map: &mantel_core::Map) -> Result<Applied> {
+    c.execute("Map", "gm", Command::PutMap { map: map.clone() })
+}
+
+fn pin(map: Id, entity: Option<Id>, at: [f64; 2]) -> mantel_core::MapItem {
+    mantel_core::MapItem {
+        id: new_id(),
+        map,
+        shape: mantel_core::Shape::Pin { at },
+        entity,
+        label: String::new(),
+        icon: String::new(),
+        color: String::new(),
+        min_zoom: None,
+        max_zoom: None,
+        layer: String::new(),
+        valid: DateRange::ALWAYS,
+        visibility: Visibility::GmOnly,
+    }
+}
+
+#[test]
+fn maps_nest_and_carry_pins() {
+    let (_tmp, mut c) = new_campaign();
+    let world = create(&mut c, "World", None);
+    let city = create(&mut c, "Greywatch", Some(world));
+    let oskar = create_kind(&mut c, "character", "Oskar");
+
+    let mut wm = mantel_core::Map::new(world, "World", 4000, 2000);
+    put_map(&mut c, &wm).unwrap();
+    let mut cm = mantel_core::Map::new(city, "Greywatch", 1000, 1000);
+    cm.parent = Some(wm.id);
+    cm.anchor = Some([
+        [100.0, 100.0],
+        [200.0, 100.0],
+        [200.0, 200.0],
+        [100.0, 200.0],
+    ]);
+    let applied = put_map(&mut c, &cm).unwrap();
+    assert!(applied.changes.maps.contains(&cm.id));
+
+    // Refused: a map of a character, a folded anchor, a loop, zero size.
+    let owner = mantel_core::Map::new(oskar, "Portrait", 10, 10);
+    assert!(put_map(&mut c, &owner)
+        .unwrap_err()
+        .to_string()
+        .contains("place"));
+    let mut bad = cm.clone();
+    bad.anchor = Some([[0.0, 0.0], [1.0, 1.0], [1.0, 0.0], [0.0, 1.0]]);
+    assert!(put_map(&mut c, &bad)
+        .unwrap_err()
+        .to_string()
+        .contains("fold"));
+    wm.parent = Some(cm.id);
+    assert!(put_map(&mut c, &wm)
+        .unwrap_err()
+        .to_string()
+        .contains("itself"));
+    wm.parent = None;
+    let mut empty = mantel_core::Map::new(world, "Empty", 0, 5);
+    empty.parent = None;
+    assert!(put_map(&mut c, &empty).is_err());
+
+    // Pins.
+    let p1 = pin(cm.id, Some(oskar), [500.0, 500.0]);
+    c.execute("Pin", "gm", Command::PutMapItem { item: p1.clone() })
+        .unwrap();
+    let p2 = pin(wm.id, Some(city), [150.0, 150.0]);
+    c.execute("Pin", "gm", Command::PutMapItem { item: p2.clone() })
+        .unwrap();
+    let mut nan = pin(wm.id, None, [f64::NAN, 1.0]);
+    nan.label = "Nowhere".into();
+    assert!(c
+        .execute("Pin", "gm", Command::PutMapItem { item: nan })
+        .is_err());
+    assert_eq!(c.map_items(cm.id).unwrap(), vec![p1.clone()]);
+    assert_eq!(c.pins_of(city).unwrap(), vec![p2.clone()]);
+
+    // Deleting the world map frees the city map and removes its pins; undo puts it all back.
+    let before = c.maps().unwrap();
+    c.execute("Delete map", "gm", Command::DeleteMap { id: wm.id })
+        .unwrap();
+    let freed = c.map(cm.id).unwrap().unwrap();
+    assert_eq!((freed.parent, freed.anchor), (None, None));
+    assert!(c.map_items(wm.id).unwrap().is_empty());
+    c.undo().unwrap();
+    assert_eq!(c.maps().unwrap(), before);
+    assert_eq!(c.map_items(wm.id).unwrap(), vec![p2.clone()]);
+
+    // Deleting the city place takes its map, the map's pins and its own pin; undo restores.
+    let applied = c
+        .execute("Delete", "gm", Command::DeleteEntity { id: city })
+        .unwrap();
+    assert!(applied.changes.maps_deleted.contains(&cm.id));
+    assert!(c.map(cm.id).unwrap().is_none());
+    assert!(c.pins_of(city).unwrap().is_empty());
+    assert!(c.pins_of(oskar).unwrap().is_empty());
+    c.undo().unwrap();
+    assert_eq!(c.maps().unwrap(), before);
+    assert_eq!(c.pins_of(oskar).unwrap(), vec![p1]);
+    assert_eq!(c.pins_of(city).unwrap(), vec![p2]);
+    c.redo().unwrap();
+    assert!(c.map(cm.id).unwrap().is_none());
+}
+
+#[test]
+fn deleting_a_pinned_character_keeps_the_map() {
+    let (_tmp, mut c) = new_campaign();
+    let world = create(&mut c, "World", None);
+    let oskar = create_kind(&mut c, "character", "Oskar");
+    let wm = mantel_core::Map::new(world, "World", 100, 100);
+    put_map(&mut c, &wm).unwrap();
+    c.execute(
+        "Pin",
+        "gm",
+        Command::PutMapItem {
+            item: pin(wm.id, Some(oskar), [1.0, 1.0]),
+        },
+    )
+    .unwrap();
+    c.execute(
+        "Pin",
+        "gm",
+        Command::PutMapItem {
+            item: pin(wm.id, None, [2.0, 2.0]),
+        },
+    )
+    .unwrap();
+    c.execute("Delete", "gm", Command::DeleteEntity { id: oskar })
+        .unwrap();
+    assert_eq!(c.map_items(wm.id).unwrap().len(), 1);
+    assert!(c.map(wm.id).unwrap().is_some());
+}
+
+#[test]
+fn assets_are_stored_once_by_content() {
+    let (tmp, c) = new_campaign();
+    let a = tmp.path().join("Map One.PNG");
+    let b = tmp.path().join("copy.png");
+    std::fs::write(&a, b"not really a png").unwrap();
+    std::fs::write(&b, b"not really a png").unwrap();
+    let x = c.import_asset(&a).unwrap();
+    let y = c.import_asset(&b).unwrap();
+    assert_eq!(x.name, y.name);
+    assert!(
+        x.name.ends_with(".png") && assets::is_asset_name(&x.name),
+        "{}",
+        x.name
+    );
+    assert_eq!(
+        (x.original.as_str(), x.mime.as_str(), x.size),
+        ("Map One.PNG", "image/png", 16)
+    );
+    assert_eq!(
+        std::fs::read(c.asset_path(&x.name)).unwrap(),
+        b"not really a png"
+    );
+    assert_eq!(c.assets().unwrap(), vec![x]);
+    let txt = tmp.path().join("notes.txt");
+    std::fs::write(&txt, b"x").unwrap();
+    assert!(c
+        .import_asset(&txt)
+        .unwrap_err()
+        .to_string()
+        .contains(".txt"));
+    assert!(!assets::is_asset_name("../campaign.db"));
+    assert!(!assets::is_asset_name(
+        "0123456789abcdef0123456789abcdef.exe"
+    ));
 }

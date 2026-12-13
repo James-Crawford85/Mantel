@@ -11,7 +11,7 @@
 </script>
 
 <span class="chip" class:missing={!e}>
-  <button class="ghost" title={e?.summary || e?.name} onclick={() => e && app.select(id)} disabled={!e}>
+  <button class="ghost" data-entity={e ? id : undefined} onclick={() => e && app.select(id)} disabled={!e}>
     <span style:color={k?.color}><Icon name={k?.icon ?? "unlink"} size={12} /></span>
     {e?.name ?? t("inspector.missing")}
   </button>

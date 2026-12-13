@@ -17,6 +17,8 @@ tauri-build = { version = "2", features = [] }
 mantel-core.workspace = true
 mantel-store.workspace = true
 mantel-io.workspace = true
+mantel-atlas.workspace = true
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 tauri = { version = "2", features = [] }
 serde.workspace = true
 serde_json.workspace = true

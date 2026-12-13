@@ -3,6 +3,7 @@
   import { t } from "../lib/i18n";
   import EntityChip from "./EntityChip.svelte";
   import EntityPicker, { type Pick } from "./EntityPicker.svelte";
+  import ImagePicker from "./ImagePicker.svelte";
 
   /**
    * Edits one field value. `onchange` gets the new value (null to clear) and,
@@ -64,7 +65,9 @@
   }
 </script>
 
-{#if simple === "text" || simple === "image"}
+{#if simple === "image"}
+  <ImagePicker {id} value={typeof value === "string" ? value : null} onchange={(v) => onchange(v)} />
+{:else if simple === "text"}
   <input {id} bind:value={draft} onblur={commitText} onkeydown={enter} />
 {:else if simple === "long_text"}
   <textarea {id} rows="3" bind:value={draft} onblur={commitText}></textarea>
